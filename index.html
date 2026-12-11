@@ -1,0 +1,33 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>问答 Agent · 检索策略 Demo</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f6;color:#122830;font:16px/1.6 system-ui,sans-serif}main{max-width:940px;padding:38px 20px;margin:auto}header,section{background:#fff;border:1px solid #d6e2e4;border-radius:14px;padding:20px;margin-bottom:16px}small{color:#375763}h1{font-size:clamp(24px,5vw,42px);line-height:1.2;margin:.3em 0}h2{font-size:19px;margin:0 0 10px}p{margin:.55em 0}label{display:block;margin-top:8px}select,input,button{font:inherit;border:1px solid #819da5;border-radius:9px;padding:8px 10px;max-width:100%}select,input{width:100%;background:#fff;color:#122830}button{margin-top:12px;background:#186963;color:white;cursor:pointer}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #236e9e;outline-offset:2px}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:8px;text-align:left;border-bottom:1px solid #d6e2e4;white-space:nowrap}ol{margin:0;padding-left:1.5em}li{margin-bottom:12px}code{color:#186963}</style>
+<main><header><small>案例原型 · 虚构语料 · 纯本地运行</small><h1>问答 Agent 的检索策略</h1><p>对照单路检索、固定三路融合与编号分流，观察返回证据、候选路径和离线评测。这里不调用大模型或外部工具。</p></header>
+<section><h2>试一次检索</h2><form id="form"><label for="sample">选择样例</label><select id="sample"></select><label for="query">问题</label><input id="query" required maxlength="300"><label for="strategy">策略</label><select id="strategy"></select><button type="submit">检索并查看证据</button></form></section>
+<section aria-live="polite"><h2>路径与候选证据</h2><p id="trace"></p><p id="lanes"></p><ol id="evidence"></ol><p id="empty" hidden>演示语料中没有可引用的证据，不生成答案。</p></section>
+<section><h2>固定题集离线对照</h2><div class="scroll"><table><thead><tr><th scope="col">策略</th><th scope="col">Recall@3</th><th scope="col">MRR@3</th><th scope="col">无证据拒答</th><th scope="col">平均召回路数</th></tr></thead><tbody id="metrics"></tbody></table></div><small>16 条虚构问题，其中 14 条有标注证据、2 条无证据。固定题集结果不代表线上准确率或延迟。</small></section></main>
+<script type="module">
+import { questions, strategies, retrieve, summarize } from './retrieval.mjs';
+const by = id => document.getElementById(id);
+const option = (value,text) => Object.assign(document.createElement('option'),{value,textContent:text});
+questions.forEach((q,i)=>by('sample').append(option(String(i),q.text)));
+strategies.forEach(([id,title])=>by('strategy').append(option(id,title)));
+by('query').value=questions[0].text; by('strategy').value='gated';
+const show = () => {
+ const r=retrieve(by('query').value.trim(),by('strategy').value);
+ by('trace').textContent=`${r.path} · ${r.routeCount} 路 · ${r.rawCandidates} 个原始候选`;
+ by('lanes').textContent=r.lists.map(l=>l.name+'：'+(l.ids.join('、')||'无')).join(' ｜ ');
+ by('evidence').replaceChildren();
+ for(const d of r.docs){const li=document.createElement('li'); const title=document.createElement('strong');
+ title.textContent=d.id+' · '+d.title; li.append(title,document.createElement('br'),document.createTextNode(d.text)); by('evidence').append(li);}
+ by('empty').hidden=!!r.docs.length;
+};
+by('sample').addEventListener('change',()=>{by('query').value=questions[Number(by('sample').value)].text;show();});
+by('strategy').addEventListener('change',show);
+by('form').addEventListener('submit',e=>{e.preventDefault();show();});
+for(const [id,title] of strategies){const m=summarize(id);const tr=document.createElement('tr');
+ for(const val of [title,(m.recall*100).toFixed(1)+'%',m.mrr.toFixed(3),(m.refused*100).toFixed(0)+'%',m.routes.toFixed(2)]){
+ const td=document.createElement('td');td.textContent=val;tr.append(td);}
+ by('metrics').append(tr);}
+show();
+</script></html>
